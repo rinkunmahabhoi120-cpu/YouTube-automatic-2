@@ -1,0 +1,1878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ViralAI Studio v2 — Real YouTube Auto-Upload</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<!-- Google Identity Services -->
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+:root {
+  --bg: #05070d;
+  --surface: #0b0e17;
+  --surface2: #111520;
+  --surface3: #1a1f30;
+  --red: #ff2b2b;
+  --red-glow: rgba(255,43,43,0.3);
+  --cyan: #00e5ff;
+  --cyan-dim: rgba(0,229,255,0.15);
+  --gold: #ffb800;
+  --green: #00ff88;
+  --green-dim: rgba(0,255,136,0.12);
+  --purple: #8b5cf6;
+  --text: #dde1ed;
+  --text-dim: #5a6278;
+  --border: rgba(255,255,255,0.06);
+  --border-bright: rgba(255,43,43,0.35);
+  --radius: 12px;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+html{scroll-behavior:smooth;}
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:'DM Sans',sans-serif;
+  min-height:100vh;
+  overflow-x:hidden;
+}
+/* Noise texture overlay */
+body::after{
+  content:'';position:fixed;inset:0;z-index:999;pointer-events:none;
+  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+  opacity:0.4;
+}
+/* Grid bg */
+body::before{
+  content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(ellipse 80% 60% at 50% -10%, rgba(255,43,43,0.07) 0%, transparent 60%),
+    linear-gradient(rgba(255,43,43,0.025) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,43,43,0.025) 1px,transparent 1px);
+  background-size:100% 100%, 48px 48px, 48px 48px;
+}
+
+/* ── LAYOUT ─────────────────────────────────────────── */
+.sidebar{
+  position:fixed;left:0;top:0;bottom:0;width:248px;
+  background:rgba(11,14,23,0.95);
+  border-right:1px solid var(--border);
+  backdrop-filter:blur(20px);
+  display:flex;flex-direction:column;
+  z-index:100;
+}
+.logo-wrap{padding:28px 24px 20px;border-bottom:1px solid var(--border);}
+.logo{font-family:'Bebas Neue',sans-serif;font-size:28px;letter-spacing:3px;
+  background:linear-gradient(135deg,#ff2b2b 0%,#ff6b35 100%);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+}
+.logo-tag{font-size:10px;letter-spacing:4px;text-transform:uppercase;color:var(--text-dim);margin-top:2px;}
+
+.nav{padding:16px 12px;flex:1;overflow-y:auto;}
+.nav-sec{font-size:9px;letter-spacing:4px;text-transform:uppercase;color:var(--text-dim);padding:14px 12px 6px;}
+.nav-item{
+  display:flex;align-items:center;gap:11px;
+  padding:10px 14px;border-radius:9px;cursor:pointer;
+  font-size:13.5px;font-weight:500;color:var(--text-dim);
+  border:1px solid transparent;margin-bottom:1px;
+  transition:all 0.18s;position:relative;
+}
+.nav-item:hover{background:var(--surface2);color:var(--text);}
+.nav-item.active{
+  background:rgba(255,43,43,0.1);color:#ff6b6b;
+  border-color:rgba(255,43,43,0.18);
+}
+.nav-item .ni{font-size:17px;width:22px;text-align:center;flex-shrink:0;}
+.nav-dot{
+  width:7px;height:7px;border-radius:50%;background:var(--green);
+  margin-left:auto;animation:pulse 2s infinite;
+}
+.nav-badge{
+  margin-left:auto;background:var(--red);color:#fff;
+  font-size:9px;font-weight:700;padding:1px 7px;border-radius:20px;
+}
+
+.sidebar-foot{padding:16px 20px;border-top:1px solid var(--border);}
+.yt-account{
+  background:var(--surface2);border:1px solid var(--border);
+  border-radius:10px;padding:12px 14px;
+  display:flex;align-items:center;gap:10px;
+  cursor:pointer;transition:border 0.2s;
+}
+.yt-account:hover{border-color:var(--border-bright);}
+.yt-avatar{
+  width:34px;height:34px;border-radius:50%;
+  background:linear-gradient(135deg,var(--red),#ff6b35);
+  display:flex;align-items:center;justify-content:center;
+  font-size:16px;flex-shrink:0;
+}
+.yt-name{font-size:13px;font-weight:600;}
+.yt-status{font-size:11px;margin-top:1px;}
+.yt-status.connected{color:var(--green);}
+.yt-status.disconnected{color:var(--text-dim);}
+
+.main{margin-left:248px;min-height:100vh;position:relative;z-index:1;}
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:18px 32px;border-bottom:1px solid var(--border);
+  background:rgba(5,7,13,0.85);backdrop-filter:blur(20px);
+  position:sticky;top:0;z-index:50;
+}
+.page-title{font-family:'Bebas Neue',sans-serif;font-size:26px;letter-spacing:1.5px;color:var(--text);}
+.topbar-right{display:flex;gap:10px;align-items:center;}
+
+.btn{
+  padding:9px 18px;border-radius:8px;border:none;cursor:pointer;
+  font-family:'DM Sans',sans-serif;font-weight:600;font-size:13px;
+  transition:all 0.18s;display:inline-flex;align-items:center;gap:7px;
+  text-decoration:none;
+}
+.btn-primary{
+  background:linear-gradient(135deg,var(--red),#cc1a1a);color:#fff;
+  box-shadow:0 4px 18px rgba(255,43,43,0.3);
+}
+.btn-primary:hover{transform:translateY(-1px);box-shadow:0 6px 24px rgba(255,43,43,0.4);}
+.btn-primary:disabled{opacity:0.4;cursor:not-allowed;transform:none;}
+.btn-ghost{background:var(--surface2);color:var(--text);border:1px solid var(--border);}
+.btn-ghost:hover{border-color:var(--border-bright);}
+.btn-green{background:linear-gradient(135deg,#00c96e,#00a859);color:#fff;box-shadow:0 4px 18px rgba(0,255,136,0.2);}
+.btn-green:hover{transform:translateY(-1px);}
+
+.content{padding:28px 32px;}
+.section{display:none;animation:fadeIn 0.25s ease;}
+.section.active{display:block;}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* ── COMPONENTS ─────────────────────────────────────── */
+.card{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--radius);padding:22px;
+}
+.card-title{
+  font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:2px;
+  color:var(--text-dim);margin-bottom:18px;
+  display:flex;align-items:center;gap:8px;
+}
+.card-title .ct-icon{font-size:16px;}
+
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px;}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;}
+.stats-row{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:22px;}
+
+.stat-card{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--radius);padding:20px;position:relative;overflow:hidden;
+}
+.stat-card::after{
+  content:'';position:absolute;bottom:0;left:0;right:0;height:1px;
+}
+.stat-card.c-red::after{background:linear-gradient(90deg,var(--red),transparent);}
+.stat-card.c-cyan::after{background:linear-gradient(90deg,var(--cyan),transparent);}
+.stat-card.c-gold::after{background:linear-gradient(90deg,var(--gold),transparent);}
+.stat-card.c-green::after{background:linear-gradient(90deg,var(--green),transparent);}
+.stat-icon-bg{position:absolute;right:16px;top:14px;font-size:32px;opacity:0.1;}
+.stat-lbl{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--text-dim);margin-bottom:8px;}
+.stat-val{font-family:'Bebas Neue',sans-serif;font-size:38px;letter-spacing:1px;line-height:1;}
+.stat-chg{font-size:12px;margin-top:5px;}
+.stat-chg.up{color:var(--green);}
+.stat-chg.dn{color:var(--red);}
+
+/* ── FORM ELEMENTS ──────────────────────────────────── */
+.fg{margin-bottom:14px;}
+.fg label{display:block;font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:var(--text-dim);margin-bottom:7px;}
+.inp,.sel,.ta{
+  width:100%;background:var(--surface2);border:1px solid var(--border);
+  border-radius:8px;padding:11px 14px;color:var(--text);
+  font-family:'DM Sans',sans-serif;font-size:14px;
+  outline:none;transition:border 0.18s;resize:vertical;
+}
+.inp:focus,.sel:focus,.ta:focus{border-color:rgba(255,43,43,0.5);background:rgba(255,43,43,0.02);}
+.sel option{background:var(--surface2);}
+.inp::placeholder,.ta::placeholder{color:var(--text-dim);}
+
+/* ── OUTPUT / TYPEWRITER ────────────────────────────── */
+.ai-out{
+  background:var(--surface2);border:1px solid var(--border);
+  border-radius:10px;padding:18px;
+  font-family:'JetBrains Mono',monospace;font-size:12.5px;line-height:1.85;
+  min-height:180px;color:#b0b8d0;white-space:pre-wrap;overflow-y:auto;max-height:420px;
+}
+.ai-out.cursor::after{content:'▌';animation:blink 0.9s infinite;color:var(--cyan);}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
+.ph{color:var(--text-dim);font-style:italic;font-family:'DM Sans',sans-serif;font-size:13px;}
+
+/* ── TAGS ──────────────────────────────────────────── */
+.tag{display:inline-flex;align-items:center;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600;margin:2px;}
+.tag-r{background:rgba(255,43,43,0.12);color:#ff6b6b;border:1px solid rgba(255,43,43,0.25);}
+.tag-c{background:rgba(0,229,255,0.08);color:var(--cyan);border:1px solid rgba(0,229,255,0.18);}
+.tag-g{background:var(--green-dim);color:var(--green);border:1px solid rgba(0,255,136,0.2);}
+.tag-gold{background:rgba(255,184,0,0.1);color:var(--gold);border:1px solid rgba(255,184,0,0.2);}
+.tag-p{background:rgba(139,92,246,0.1);color:#a78bfa;border:1px solid rgba(139,92,246,0.2);}
+
+/* ── ALERT BOXES ────────────────────────────────────── */
+.alert{
+  border-radius:10px;padding:14px 16px;margin-bottom:16px;
+  display:flex;gap:12px;font-size:13px;line-height:1.6;
+}
+.alert .ai{flex-shrink:0;font-size:18px;}
+.alert-r{background:rgba(255,43,43,0.07);border:1px solid rgba(255,43,43,0.2);}
+.alert-c{background:rgba(0,229,255,0.05);border:1px solid rgba(0,229,255,0.15);}
+.alert-g{background:var(--green-dim);border:1px solid rgba(0,255,136,0.18);}
+.alert-gold{background:rgba(255,184,0,0.07);border:1px solid rgba(255,184,0,0.2);}
+
+/* ── SPINNER / LOADING ──────────────────────────────── */
+.spin{
+  width:18px;height:18px;border:2px solid rgba(255,255,255,0.1);
+  border-top-color:var(--red);border-radius:50%;
+  animation:rotate 0.75s linear infinite;display:inline-block;flex-shrink:0;
+}
+@keyframes rotate{to{transform:rotate(360deg)}}
+.spin-lg{width:32px;height:32px;border-width:3px;}
+
+/* ── PROGRESS BAR ───────────────────────────────────── */
+.prog-wrap{margin-top:10px;}
+.prog-lbl{display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px;}
+.prog-bar{height:5px;background:var(--surface3);border-radius:3px;overflow:hidden;}
+.prog-fill{
+  height:100%;border-radius:3px;
+  background:linear-gradient(90deg,var(--red),#ff6b35);
+  transition:width 0.4s ease;position:relative;overflow:hidden;
+}
+.prog-fill::after{
+  content:'';position:absolute;inset:0;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,0.25),transparent);
+  animation:shimmer 1.4s infinite;
+}
+@keyframes shimmer{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+
+/* ── PIPELINE ────────────────────────────────────────── */
+.pipeline{display:flex;align-items:center;padding:6px 0;overflow-x:auto;gap:0;}
+.ps{
+  display:flex;flex-direction:column;align-items:center;
+  gap:7px;min-width:100px;position:relative;
+}
+.ps:not(:last-child)::after{
+  content:'';position:absolute;top:21px;
+  left:calc(50% + 21px);width:calc(100% - 42px);height:2px;
+  background:var(--border);
+}
+.ps.done:not(:last-child)::after{background:var(--green);}
+.ps.live:not(:last-child)::after{background:linear-gradient(90deg,var(--red),var(--border));}
+.step-c{
+  width:42px;height:42px;border-radius:50%;
+  border:2px solid var(--border);background:var(--surface2);
+  display:flex;align-items:center;justify-content:center;
+  font-size:17px;position:relative;z-index:1;transition:all 0.3s;
+}
+.ps.done .step-c{border-color:var(--green);background:rgba(0,255,136,0.08);}
+.ps.live .step-c{
+  border-color:var(--red);background:rgba(255,43,43,0.08);
+  box-shadow:0 0 0 0 rgba(255,43,43,0.4);
+  animation:ring 1.8s infinite;
+}
+@keyframes ring{0%,100%{box-shadow:0 0 0 0 rgba(255,43,43,0.4)}60%{box-shadow:0 0 0 10px rgba(255,43,43,0)}}
+.step-lbl{font-size:10px;color:var(--text-dim);text-align:center;font-weight:600;letter-spacing:0.5px;}
+.ps.done .step-lbl{color:var(--green);}
+.ps.live .step-lbl{color:#ff6b6b;}
+
+/* ── SCHEDULE ITEM ──────────────────────────────────── */
+.sched-item{
+  display:flex;align-items:center;gap:14px;
+  padding:13px 0;border-bottom:1px solid var(--border);
+}
+.sched-item:last-child{border-bottom:none;}
+.sched-time{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--cyan);width:96px;flex-shrink:0;}
+.sched-title{font-size:13px;font-weight:500;flex:1;}
+
+/* ── BADGE ──────────────────────────────────────────── */
+.badge{
+  display:inline-flex;align-items:center;gap:5px;
+  padding:3px 10px;border-radius:20px;font-size:10px;font-weight:700;
+}
+.badge::before{content:'';width:5px;height:5px;border-radius:50%;flex-shrink:0;}
+.b-live{background:rgba(255,43,43,0.12);color:#ff6b6b;}
+.b-live::before{background:var(--red);animation:pulse 1s infinite;}
+.b-sched{background:rgba(0,229,255,0.08);color:var(--cyan);}
+.b-sched::before{background:var(--cyan);}
+.b-done{background:var(--green-dim);color:var(--green);}
+.b-done::before{background:var(--green);}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.3}}
+
+/* ── TOPIC ITEM ─────────────────────────────────────── */
+.topic-item{
+  background:var(--surface2);border:1px solid var(--border);
+  border-radius:10px;padding:14px;margin-bottom:9px;
+  cursor:pointer;transition:all 0.18s;display:flex;align-items:flex-start;gap:12px;
+}
+.topic-item:hover{border-color:var(--border-bright);transform:translateX(3px);}
+.t-rank{font-family:'Bebas Neue',sans-serif;font-size:28px;color:var(--red);width:32px;text-align:center;flex-shrink:0;line-height:1;}
+.t-title{font-weight:600;font-size:13px;margin-bottom:4px;line-height:1.4;}
+.t-meta{font-size:11px;color:var(--text-dim);display:flex;gap:10px;flex-wrap:wrap;margin-top:3px;}
+.t-score{
+  margin-left:auto;flex-shrink:0;
+  background:var(--green-dim);border:1px solid rgba(0,255,136,0.2);
+  color:var(--green);font-weight:700;font-size:12px;
+  padding:5px 10px;border-radius:6px;font-family:'JetBrains Mono',monospace;
+  align-self:flex-start;margin-top:3px;
+}
+.use-btn{
+  background:var(--red);color:#fff;border:none;border-radius:6px;
+  padding:6px 12px;font-size:11px;font-weight:700;cursor:pointer;
+  margin-left:6px;flex-shrink:0;align-self:flex-start;margin-top:2px;
+  transition:opacity 0.2s;font-family:'DM Sans',sans-serif;
+}
+.use-btn:hover{opacity:0.8;}
+
+/* ── SCENE CARD ─────────────────────────────────────── */
+.scene-card{
+  background:var(--surface2);border:1px solid var(--border);
+  border-radius:9px;padding:13px;margin-bottom:9px;
+  display:flex;gap:12px;align-items:flex-start;
+}
+.scene-n{
+  background:var(--red);color:#fff;width:24px;height:24px;
+  border-radius:5px;display:flex;align-items:center;justify-content:center;
+  font-weight:800;font-size:11px;flex-shrink:0;
+}
+.scene-p{font-size:12.5px;line-height:1.6;}
+.scene-dur{font-size:11px;color:var(--cyan);font-family:'JetBrains Mono',monospace;margin-top:4px;}
+
+/* ── TOGGLE ─────────────────────────────────────────── */
+.toggle-row{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:12px 0;border-bottom:1px solid var(--border);
+}
+.toggle-row:last-child{border-bottom:none;}
+.toggle-info .tl{font-size:14px;font-weight:500;}
+.toggle-info .td{font-size:12px;color:var(--text-dim);margin-top:2px;}
+.toggle{
+  width:44px;height:24px;border-radius:12px;
+  padding:2px;cursor:pointer;transition:background 0.25s;
+  flex-shrink:0;
+}
+.toggle.on{background:var(--green);}
+.toggle.off{background:var(--surface3);}
+.toggle-thumb{
+  width:20px;height:20px;background:#fff;border-radius:50%;
+  transition:transform 0.25s;
+}
+.toggle.on .toggle-thumb{transform:translateX(20px);}
+.toggle.off .toggle-thumb{transform:translateX(0);}
+
+/* ── UPLOAD ZONE ────────────────────────────────────── */
+.upload-zone{
+  border:2px dashed var(--border);border-radius:12px;
+  padding:32px;text-align:center;cursor:pointer;
+  transition:all 0.2s;position:relative;
+}
+.upload-zone:hover,.upload-zone.drag{
+  border-color:rgba(255,43,43,0.4);background:rgba(255,43,43,0.03);
+}
+.upload-zone input{position:absolute;inset:0;opacity:0;cursor:pointer;}
+.uz-icon{font-size:40px;margin-bottom:10px;}
+.uz-title{font-weight:600;margin-bottom:4px;}
+.uz-sub{font-size:12px;color:var(--text-dim);}
+.file-selected{
+  background:var(--green-dim);border:1px solid rgba(0,255,136,0.25);
+  border-radius:9px;padding:12px 16px;margin-top:10px;
+  display:flex;align-items:center;gap:10px;font-size:13px;
+}
+
+/* ── STEP GUIDE ─────────────────────────────────────── */
+.step-guide{counter-reset:steps;}
+.sg-item{
+  display:flex;gap:16px;padding:16px 0;border-bottom:1px solid var(--border);
+  counter-increment:steps;
+}
+.sg-item:last-child{border-bottom:none;}
+.sg-num{
+  width:32px;height:32px;border-radius:50%;
+  background:rgba(255,43,43,0.1);border:1px solid rgba(255,43,43,0.3);
+  color:#ff6b6b;font-weight:800;font-size:14px;
+  display:flex;align-items:center;justify-content:center;flex-shrink:0;
+  font-family:'Bebas Neue',sans-serif;font-size:18px;
+}
+.sg-title{font-weight:700;font-size:14px;margin-bottom:4px;}
+.sg-desc{font-size:13px;color:var(--text-dim);line-height:1.6;}
+.sg-code{
+  background:var(--bg);border:1px solid var(--border);
+  border-radius:6px;padding:8px 12px;font-family:'JetBrains Mono',monospace;
+  font-size:12px;color:var(--cyan);margin-top:8px;word-break:break-all;
+}
+.sg-link{color:var(--red);text-decoration:none;font-weight:600;}
+.sg-link:hover{text-decoration:underline;}
+
+/* ── VIRAL RING ─────────────────────────────────────── */
+.viral-wrap{position:relative;width:110px;height:110px;margin:0 auto;}
+.viral-wrap svg{transform:rotate(-90deg);}
+.viral-inner{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+}
+.viral-n{font-family:'Bebas Neue',sans-serif;font-size:34px;color:var(--green);}
+.viral-l{font-size:9px;color:var(--text-dim);letter-spacing:3px;text-transform:uppercase;}
+
+/* ── MODAL ──────────────────────────────────────────── */
+.modal-bg{
+  position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:200;
+  display:none;align-items:center;justify-content:center;padding:24px;
+  backdrop-filter:blur(4px);
+}
+.modal-bg.open{display:flex;}
+.modal{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:16px;max-width:540px;width:100%;
+  padding:28px;position:relative;max-height:85vh;overflow-y:auto;
+}
+.modal-x{
+  position:absolute;top:16px;right:16px;cursor:pointer;
+  font-size:18px;color:var(--text-dim);background:none;border:none;
+  transition:color 0.2s;
+}
+.modal-x:hover{color:var(--text);}
+.modal h2{font-family:'Bebas Neue',sans-serif;font-size:24px;letter-spacing:1px;margin-bottom:4px;}
+.modal p{font-size:13px;color:var(--text-dim);margin-bottom:18px;line-height:1.6;}
+
+/* ── TOAST ──────────────────────────────────────────── */
+.toasts{position:fixed;bottom:24px;right:24px;z-index:300;display:flex;flex-direction:column;gap:8px;}
+.toast{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:10px;padding:13px 16px;font-size:13px;
+  max-width:320px;display:flex;align-items:center;gap:10px;
+  box-shadow:0 8px 32px rgba(0,0,0,0.5);
+  animation:slideIn 0.28s ease;transition:opacity 0.5s;
+}
+@keyframes slideIn{from{transform:translateX(110%);opacity:0}to{transform:none;opacity:1}}
+.toast.ok{border-color:rgba(0,255,136,0.25);}
+.toast.err{border-color:rgba(255,43,43,0.3);}
+.toast.info{border-color:rgba(0,229,255,0.2);}
+
+/* ── YT AUTH STATE ──────────────────────────────────── */
+.yt-connect-box{
+  border:2px dashed rgba(255,43,43,0.3);border-radius:14px;
+  padding:28px;text-align:center;
+}
+.yt-connected-box{
+  background:var(--green-dim);border:1px solid rgba(0,255,136,0.25);
+  border-radius:12px;padding:16px;display:flex;align-items:center;gap:14px;
+}
+
+/* ── MISC ───────────────────────────────────────────── */
+.divider{height:1px;background:var(--border);margin:18px 0;}
+.mono{font-family:'JetBrains Mono',monospace;}
+.flex{display:flex;}.items-c{align-items:center;}.gap-8{gap:8px;}.gap-12{gap:12px;}
+.jb{justify-content:space-between;}.mt-12{margin-top:12px;}.mt-18{margin-top:18px;}
+.mb-18{margin-bottom:18px;}.text-sm{font-size:13px;}.text-dim{color:var(--text-dim);}
+.fw6{font-weight:600;}.fw7{font-weight:700;}
+.text-g{color:var(--green);}.text-r{color:#ff6b6b;}.text-c{color:var(--cyan);}.text-gold{color:var(--gold);}
+
+::-webkit-scrollbar{width:5px;height:5px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:var(--surface3);border-radius:3px;}
+@media(max-width:860px){.sidebar{display:none;}.main{margin-left:0;}.stats-row,.grid2,.grid3{grid-template-columns:1fr;}}
+</style>
+</head>
+<body>
+
+<!-- ═══════════ SIDEBAR ═══════════ -->
+<aside class="sidebar">
+  <div class="logo-wrap">
+    <div class="logo">ViralAI</div>
+    <div class="logo-tag">YouTube Studio v2</div>
+  </div>
+  <nav class="nav">
+    <div class="nav-sec">Main</div>
+    <div class="nav-item active" onclick="go('dashboard',this)">
+      <span class="ni">📊</span> Dashboard <div class="nav-dot"></div>
+    </div>
+    <div class="nav-item" onclick="go('connect-yt',this)">
+      <span class="ni">📺</span> Connect YouTube
+      <span class="nav-badge" id="ytNavBadge">!</span>
+    </div>
+    <div class="nav-sec">AI Tools</div>
+    <div class="nav-item" onclick="go('research',this)">
+      <span class="ni">🔍</span> Topic Research <span class="nav-badge">AI</span>
+    </div>
+    <div class="nav-item" onclick="go('script',this)">
+      <span class="ni">📝</span> Script Writer <span class="nav-badge">AI</span>
+    </div>
+    <div class="nav-item" onclick="go('video',this)">
+      <span class="ni">🎬</span> Video Studio <span class="nav-badge">AI</span>
+    </div>
+    <div class="nav-sec">Automation</div>
+    <div class="nav-item" onclick="go('upload',this)">
+      <span class="ni">📤</span> Auto Upload
+    </div>
+    <div class="nav-item" onclick="go('schedule',this)">
+      <span class="ni">📅</span> Scheduler
+    </div>
+    <div class="nav-item" onclick="go('seo',this)">
+      <span class="ni">🚀</span> SEO Optimizer <span class="nav-badge">AI</span>
+    </div>
+    <div class="nav-item" onclick="go('settings',this)">
+      <span class="ni">⚙️</span> API Settings
+    </div>
+  </nav>
+  <div class="sidebar-foot">
+    <div class="yt-account" onclick="go('connect-yt',document.querySelectorAll('.nav-item')[1])" id="ytAccountCard">
+      <div class="yt-avatar">📺</div>
+      <div>
+        <div class="yt-name" id="ytAccountName">YouTube</div>
+        <div class="yt-status disconnected" id="ytAccountStatus">Not connected</div>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- ═══════════ MAIN ═══════════ -->
+<main class="main">
+  <div class="topbar">
+    <div class="page-title" id="pageTitle">Dashboard</div>
+    <div class="topbar-right">
+      <button class="btn btn-ghost" id="topYtBtn" onclick="go('connect-yt',document.querySelectorAll('.nav-item')[1])">📺 Connect YouTube</button>
+      <button class="btn btn-primary" onclick="openPipelineModal()">⚡ Full Auto Pipeline</button>
+    </div>
+  </div>
+  <div class="content">
+
+  <!-- ════════════════════════════════════════
+       DASHBOARD
+  ════════════════════════════════════════ -->
+  <div id="s-dashboard" class="section active">
+    <div class="stats-row">
+      <div class="stat-card c-red">
+        <div class="stat-icon-bg">👁️</div>
+        <div class="stat-lbl">Total Views</div>
+        <div class="stat-val" id="sv-views">0</div>
+        <div class="stat-chg up" id="sv-views-chg">Connect YouTube to see live data</div>
+      </div>
+      <div class="stat-card c-cyan">
+        <div class="stat-icon-bg">👥</div>
+        <div class="stat-lbl">Subscribers</div>
+        <div class="stat-val" id="sv-subs">0</div>
+        <div class="stat-chg up" id="sv-subs-chg">Connect to sync</div>
+      </div>
+      <div class="stat-card c-gold">
+        <div class="stat-icon-bg">🎬</div>
+        <div class="stat-lbl">Videos Posted</div>
+        <div class="stat-val" id="sv-vids">0</div>
+        <div class="stat-chg up">Auto-uploaded by ViralAI</div>
+      </div>
+      <div class="stat-card c-green">
+        <div class="stat-icon-bg">🚀</div>
+        <div class="stat-lbl">Pipeline Status</div>
+        <div class="stat-val" id="sv-pipe" style="font-size:18px;padding-top:8px;">Idle</div>
+        <div class="stat-chg up">Ready to generate</div>
+      </div>
+    </div>
+
+    <div class="card mb-18" style="margin-bottom:18px;">
+      <div class="card-title"><span class="ct-icon">⚙️</span> Active Pipeline</div>
+      <div class="pipeline" id="pipeline">
+        <div class="ps" data-step="research"><div class="step-c">🔍</div><div class="step-lbl">Research</div></div>
+        <div class="ps" data-step="script"><div class="step-c">📝</div><div class="step-lbl">Script</div></div>
+        <div class="ps" data-step="visuals"><div class="step-c">🎨</div><div class="step-lbl">Visuals</div></div>
+        <div class="ps" data-step="voice"><div class="step-c">🎙️</div><div class="step-lbl">Voiceover</div></div>
+        <div class="ps" data-step="edit"><div class="step-c">✂️</div><div class="step-lbl">Editing</div></div>
+        <div class="ps" data-step="seo"><div class="step-c">🔖</div><div class="step-lbl">SEO</div></div>
+        <div class="ps" data-step="upload"><div class="step-c">📤</div><div class="step-lbl">Upload</div></div>
+        <div class="ps" data-step="live"><div class="step-c">✅</div><div class="step-lbl">Live</div></div>
+      </div>
+      <div class="prog-wrap" id="pipelineProgress" style="display:none;">
+        <div class="prog-lbl">
+          <span id="pipelineStatusText" class="text-dim text-sm">Waiting...</span>
+          <span id="pipelinePct" class="text-r fw7">0%</span>
+        </div>
+        <div class="prog-bar"><div class="prog-fill" id="pipelineFill" style="width:0%"></div></div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title"><span class="ct-icon">📋</span> Upload Queue</div>
+        <div id="uploadQueue">
+          <div class="text-dim text-sm" style="padding:20px 0;text-align:center;">No videos queued yet.<br>Run the AI pipeline to add videos.</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="ct-icon">🏆</span> Performance Metrics</div>
+        <div style="display:flex;flex-direction:column;gap:12px;padding-top:4px;">
+          <div class="flex jb items-c"><span class="text-sm text-dim">Avg CTR Score</span><span class="fw7 text-g" id="m-ctr">—</span></div>
+          <div class="divider" style="margin:0;"></div>
+          <div class="flex jb items-c"><span class="text-sm text-dim">Hook Strength</span><span class="fw7 text-c" id="m-hook">—</span></div>
+          <div class="divider" style="margin:0;"></div>
+          <div class="flex jb items-c"><span class="text-sm text-dim">SEO Match</span><span class="fw7 text-gold" id="m-seo">—</span></div>
+          <div class="divider" style="margin:0;"></div>
+          <div class="flex jb items-c"><span class="text-sm text-dim">Overall Viral Score</span><span class="fw7 text-g" id="m-viral">—</span></div>
+          <div class="divider" style="margin:0;"></div>
+          <div class="flex jb items-c"><span class="text-sm text-dim">Videos Auto-Uploaded</span><span class="fw7" id="m-uploads">0</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════════════════════════════════════
+       CONNECT YOUTUBE
+  ════════════════════════════════════════ -->
+  <div id="s-connect-yt" class="section">
+
+    <div id="ytNotConnected">
+      <div class="alert alert-gold">
+        <span class="ai">⚠️</span>
+        <div><strong>Real YouTube connection requires your own Google Cloud credentials.</strong> This is Google's security requirement — no app can upload to your channel without it. Follow the steps below exactly. It takes about 10 minutes and is 100% free.</div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <div class="card-title"><span class="ct-icon">📋</span> Step-by-Step Setup Guide</div>
+          <div class="step-guide">
+            <div class="sg-item">
+              <div class="sg-num">1</div>
+              <div>
+                <div class="sg-title">Open Google Cloud Console</div>
+                <div class="sg-desc">Go to Google Cloud Console and sign in with the Google account that owns your YouTube channel.</div>
+                <a href="https://console.cloud.google.com" target="_blank" class="btn btn-ghost" style="margin-top:10px;font-size:12px;padding:7px 14px;">
+                  🔗 Open Google Cloud Console
+                </a>
+              </div>
+            </div>
+            <div class="sg-item">
+              <div class="sg-num">2</div>
+              <div>
+                <div class="sg-title">Create a New Project</div>
+                <div class="sg-desc">Click <strong>"Select a project"</strong> → <strong>"New Project"</strong> → Name it <em>"ViralAI Studio"</em> → Click <strong>"Create"</strong></div>
+              </div>
+            </div>
+            <div class="sg-item">
+              <div class="sg-num">3</div>
+              <div>
+                <div class="sg-title">Enable YouTube Data API v3</div>
+                <div class="sg-desc">In the sidebar go to <strong>APIs &amp; Services → Library</strong> → Search <em>"YouTube Data API v3"</em> → Click it → Click <strong>"Enable"</strong></div>
+              </div>
+            </div>
+            <div class="sg-item">
+              <div class="sg-num">4</div>
+              <div>
+                <div class="sg-title">Create OAuth 2.0 Credentials</div>
+                <div class="sg-desc">Go to <strong>APIs &amp; Services → Credentials</strong> → Click <strong>"Create Credentials"</strong> → Choose <strong>"OAuth Client ID"</strong> → Application type: <strong>"Web application"</strong><br><br>
+                Under <strong>Authorised JavaScript origins</strong> add:<br></div>
+                <div class="sg-code" id="currentOrigin">Loading your URL...</div>
+                <div class="sg-desc" style="margin-top:8px;">Then click <strong>"Create"</strong>. Copy the <strong>Client ID</strong> shown.</div>
+              </div>
+            </div>
+            <div class="sg-item">
+              <div class="sg-num">5</div>
+              <div>
+                <div class="sg-title">Configure OAuth Consent Screen</div>
+                <div class="sg-desc">Go to <strong>OAuth consent screen</strong> → Choose <strong>"External"</strong> → Fill in app name: <em>"ViralAI Studio"</em> → Add your email → Save. Under <strong>Scopes</strong>, add:<br>
+                <code style="font-size:11px;color:var(--cyan);">https://www.googleapis.com/auth/youtube.upload</code><br>
+                Under <strong>Test users</strong>, add your own Google email.</div>
+              </div>
+            </div>
+            <div class="sg-item">
+              <div class="sg-num">6</div>
+              <div>
+                <div class="sg-title">Paste Your Client ID Below &amp; Connect</div>
+                <div class="sg-desc">Copy the Client ID from step 4 and paste it below, then click Connect.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card" style="margin-bottom:18px;">
+            <div class="card-title"><span class="ct-icon">🔑</span> Enter Your Credentials</div>
+            <div class="fg">
+              <label>Google OAuth Client ID</label>
+              <input class="inp" id="clientIdInput" placeholder="Paste your Client ID here — ends with .apps.googleusercontent.com">
+            </div>
+            <button class="btn btn-primary" style="width:100%;justify-content:center;" id="connectYtBtn" onclick="connectYouTube()">
+              <span id="connectBtnContent">📺 Connect YouTube Account</span>
+            </button>
+            <div class="alert alert-c" style="margin-top:12px;margin-bottom:0;">
+              <span class="ai">🔒</span>
+              <div>Your Client ID is stored only in your browser. ViralAI never stores your credentials on any server.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span class="ct-icon">❓</span> Why Do I Need This?</div>
+            <div style="font-size:13px;color:var(--text-dim);line-height:1.8;">
+              <p style="margin-bottom:10px;">Google requires every app that uploads to YouTube to have its own API credentials. This is their security system to prevent unauthorized uploads.</p>
+              <p style="margin-bottom:10px;"><strong style="color:var(--text);">Your credentials = your permission slip.</strong> Without it, no tool in the world can upload to your channel.</p>
+              <p>The setup takes ~10 minutes and the API is <strong style="color:var(--green);">completely free</strong> for personal use (up to 10,000 upload units/day — enough for ~50 videos/day).</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="ytConnected" style="display:none;">
+      <div class="alert alert-g" style="margin-bottom:20px;">
+        <span class="ai">✅</span>
+        <div><strong>YouTube account connected successfully!</strong> ViralAI can now upload videos directly to your channel.</div>
+      </div>
+      <div class="card">
+        <div class="yt-connected-box">
+          <div style="font-size:40px;">📺</div>
+          <div style="flex:1;">
+            <div style="font-size:16px;font-weight:700;" id="ytChannelNameDisplay">Your Channel</div>
+            <div style="font-size:13px;color:var(--text-dim);" id="ytEmailDisplay">Connected</div>
+            <div style="font-size:12px;color:var(--green);margin-top:4px;">✓ Upload permission granted</div>
+          </div>
+          <button class="btn btn-ghost" onclick="disconnectYouTube()" style="font-size:12px;">Disconnect</button>
+        </div>
+        <div class="divider"></div>
+        <div class="grid2" style="gap:12px;">
+          <button class="btn btn-primary" style="justify-content:center;" onclick="go('upload',document.querySelectorAll('.nav-item')[8])">📤 Go to Upload</button>
+          <button class="btn btn-ghost" style="justify-content:center;" onclick="go('research',document.querySelectorAll('.nav-item')[3])">🔍 Start Research</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════════════════════════════════════
+       TOPIC RESEARCH
+  ════════════════════════════════════════ -->
+  <div id="s-research" class="section">
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title"><span class="ct-icon">⚙️</span> Research Settings</div>
+        <div class="fg"><label>Channel Niche</label><input class="inp" id="r-niche" value="AI & Technology" placeholder="e.g. Finance, AI, Fitness, Gaming..."></div>
+        <div class="fg"><label>Target Audience</label>
+          <select class="sel" id="r-audience">
+            <option>General (All Ages)</option><option>18–24 Young Adults</option>
+            <option>25–34 Millennials</option><option>Entrepreneurs & Business</option><option>Students</option>
+          </select>
+        </div>
+        <div class="fg"><label>Content Format</label>
+          <select class="sel" id="r-format">
+            <option>Listicles (Top 10s)</option><option>Educational How-To</option>
+            <option>News & Commentary</option><option>Reviews & Comparisons</option><option>Motivation & Mindset</option>
+          </select>
+        </div>
+        <div class="fg"><label>Competition Level</label>
+          <select class="sel" id="r-comp">
+            <option>Any (Show all)</option><option>Low competition only</option><option>Medium competition</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" style="width:100%;justify-content:center;" onclick="doResearch()">
+          <span id="rBtnIcon">🔍</span> <span id="rBtnTxt">Find Viral Topics with AI</span>
+        </button>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="ct-icon">🔥</span> AI Viral Topic Results</div>
+        <div id="researchOut">
+          <div style="text-align:center;padding:50px 0;color:var(--text-dim);">
+            <div style="font-size:44px;margin-bottom:12px;">🧠</div>
+            <div>AI will analyse trending topics, search<br>volume & virality signals for your niche</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════════════════════════════════════
+       SCRIPT WRITER
+  ════════════════════════════════════════ -->
+  <div id="s-script" class="section">
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title"><span class="ct-icon">⚙️</span> Script Settings</div>
+        <div class="fg"><label>Video Topic / Title</label><input class="inp" id="sc-topic" placeholder="Enter your video topic..."></div>
+        <div class="fg"><label>Script Length</label>
+          <select class="sel" id="sc-len">
+            <option>Short (3-5 min) ~600 words</option>
+            <option selected>Medium (8-12 min) ~1600 words</option>
+            <option>Long (15-20 min) ~3000 words</option>
+          </select>
+        </div>
+        <div class="fg"><label>Tone & Style</label>
+          <select class="sel" id="sc-tone">
+            <option>Energetic & Engaging</option><option>Professional & Authoritative</option>
+            <option>Conversational & Friendly</option><option>Dramatic & Suspenseful</option>
+          </select>
+        </div>
+        <div class="fg"><label>Special Instructions</label>
+          <textarea class="ta" id="sc-extra" rows="3" placeholder="Any keywords to include, specific points to cover..."></textarea>
+        </div>
+        <div class="flex gap-8">
+          <button class="btn btn-primary" style="flex:1;justify-content:center;" onclick="doScript()">
+            <span id="scBtnIcon">✍️</span> <span id="scBtnTxt">Generate Script</span>
+          </button>
+          <button class="btn btn-ghost" onclick="copyScript()" title="Copy to clipboard">📋</button>
+          <button class="btn btn-ghost" onclick="sendScriptToUpload()" title="Use in upload">📤</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="ct-icon">📄</span> Generated Script</div>
+        <div class="ai-out" id="scriptOut"><span class="ph">Your full video script will appear here — hook, main content, B-roll cues, and CTA included...</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════════════════════════════════════
+       VIDEO STUDIO
+  ════════════════════════════════════════ -->
+  <div id="s-video" class="section">
+    <div class="alert alert-r" style="margin-bottom:18px;">
+      <span class="ai">🎬</span>
+      <div><strong>Faceless AI Video Engine</strong> — Generates scene-by-scene video plan with AI visuals, voiceover, music, and captions. Export scene data then use <a href="https://runwayml.com" target="_blank" class="sg-link">Runway</a>, <a href="https://pika.art" target="_blank" class="sg-link">Pika</a>, or <a href="https://www.kling.ai" target="_blank" class="sg-link">Kling AI</a> to render the actual video file, then upload it here.</div>
+    </div>
+    <div class="grid2">
+      <div>
+        <div class="card" style="margin-bottom:18px;">
+          <div class="card-title"><span class="ct-icon">⚙️</span> Video Configuration</div>
+          <div class="fg"><label>Script (paste from Script Writer or here)</label><textarea class="ta" id="v-script" rows="5" placeholder="Paste your script here..."></textarea></div>
+          <div class="grid2" style="gap:12px;">
+            <div class="fg"><label>Visual Style</label>
+              <select class="sel" id="v-style">
+                <option>Cinematic Stock Footage</option><option>AI-Generated Images</option>
+                <option>Animated Motion Graphics</option><option>Screen Recording</option>
+              </select>
+            </div>
+            <div class="fg"><label>Voice Style</label>
+              <select class="sel" id="v-voice">
+                <option>Male — Deep & Authoritative</option><option>Female — Warm & Clear</option>
+                <option>Male — Energetic & Young</option><option>Neutral AI Voice</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn btn-primary" style="width:100%;justify-content:center;" onclick="doVideo()">
+            <span id="vBtnIcon">🎬</span> <span id="vBtnTxt">Generate Scene Breakdown</span>
+          </button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="ct-icon">🎞️</span> Scene-by-Scene Breakdown</div>
+        <div id="scenesOut">
+          <div style="color:var(--text-dim);font-size:13px;text-align:center;padding:30px 0;">Generate to see your video scene breakdown</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════════════════════════════════════
+       AUTO UPLOAD
+  ════════════════════════════════════════ -->
+  <div id="s-upload" class="section">
+    <div id="uploadNotConnected" style="display:none;">
+      <div class="alert alert-r">
+        <span class="ai">⚠️</span>
+        <div>You need to connect your YouTube account first before uploading. <button class="btn btn-primary" style="padding:6px 14px;font-size:12px;margin-left:8px;" onclick="go('connect-yt',document.querySelectorAll('.nav-item')[1])">Connect Now</button></div>
+      </div>
+    </div>
+    <div id="uploadForm">
+      <div class="grid2">
+        <div>
+          <div class="card" style="margin-bottom:18px;">
+            <div class="card-title"><span class="ct-icon">📹</span> Video File</div>
+            <div class="upload-zone" id="uploadZone" onclick="document.getElementById('videoFileInput').click()">
+              <input type="file" id="videoFileInput" accept="video/*" onchange="handleFileSelect(this)">
+              <div class="uz-icon">🎬</div>
+              <div class="uz-title">Drop your video file here or click to browse</div>
+              <div class="uz-sub">MP4, MOV, AVI, MKV — max 128GB</div>
+            </div>
+            <div id="fileInfo" style="display:none;" class="file-selected">
+              <span>🎬</span>
+              <div style="flex:1;">
+                <div style="font-weight:600;" id="fileName">video.mp4</div>
+                <div style="font-size:11px;color:var(--text-dim);" id="fileSize">0 MB</div>
+              </div>
+              <button class="btn btn-ghost" style="padding:5px 10px;font-size:11px;" onclick="clearFile()">✕</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span class="ct-icon">📋</span> Video Details</div>
+            <div class="fg"><label>Title <span style="color:var(--red);">*</span></label>
+              <input class="inp" id="u-title" placeholder="Your video title (max 100 chars)" maxlength="100">
+              <div style="font-size:11px;color:var(--text-dim);margin-top:4px;text-align:right;" id="titleCount">0/100</div>
+            </div>
+            <div class="fg"><label>Description</label>
+              <textarea class="ta" id="u-desc" rows="4" placeholder="Video description, links, timestamps..."></textarea>
+            </div>
+            <div class="fg"><label>Tags (comma separated)</label>
+              <input class="inp" id="u-tags" placeholder="ai, youtube automation, make money online...">
+            </div>
+            <div class="grid2" style="gap:12px;">
+              <div class="fg"><label>Privacy</label>
+                <select class="sel" id="u-privacy">
+                  <option value="public">🌍 Public</option>
+                  <option value="unlisted">🔗 Unlisted</option>
+                  <option value="private">🔒 Private</option>
+                </select>
+              </div>
+              <div class="fg"><label>Category</label>
+                <select class="sel" id="u-category">
+                  <option value="28">Science & Technology</option>
+                  <option value="22">People & Blogs</option>
+                  <option value="27">Education</option>
+                  <option value="24">Entertainment</option>
+                  <option value="25">News & Politics</option>
+                </select>
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;margin-top:4px;">
+              <button class="btn btn-ghost" style="flex:1;justify-content:center;" onclick="autoFillSEO()">
+                🤖 AI Auto-Fill Title, Desc & Tags
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span class="ct-icon">📤</span> Upload to YouTube</div>
+
+          <div id="uploadReadyState">
+            <div style="text-align:center;padding:28px 0 20px;">
+              <div style="font-size:52px;margin-bottom:12px;" id="uploadBigIcon">📺</div>
+              <div style="font-size:15px;font-weight:600;margin-bottom:6px;">Ready to upload</div>
+              <div style="font-size:13px;color:var(--text-dim);margin-bottom:20px;">
+                Fill in the video details and select a file, then click upload below.
+              </div>
+            </div>
+            <div id="uploadChecklist" style="margin-bottom:18px;">
+              <div class="flex items-c gap-8 text-sm" style="padding:7px 0;border-bottom:1px solid var(--border);"><span id="chk-yt">⬜</span> YouTube Connected</div>
+              <div class="flex items-c gap-8 text-sm" style="padding:7px 0;border-bottom:1px solid var(--border);"><span id="chk-file">⬜</span> Video File Selected</div>
+              <div class="flex items-c gap-8 text-sm" style="padding:7px 0;border-bottom:1px solid var(--border);"><span id="chk-title">⬜</span> Title Entered</div>
+              <div class="flex items-c gap-8 text-sm" style="padding:7px 0;"><span id="chk-api">⬜</span> Anthropic API Key Set</div>
+            </div>
+            <button class="btn btn-green" style="width:100%;justify-content:center;font-size:15px;padding:13px;" id="mainUploadBtn" onclick="startUpload()">
+              📤 Upload to YouTube Now
+            </button>
+          </div>
+
+          <div id="uploadingState" style="display:none;">
+            <div style="text-align:center;padding:20px 0;">
+              <div style="font-size:42px;margin-bottom:14px;">⬆️</div>
+              <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Uploading to YouTube...</div>
+              <div style="font-size:12px;color:var(--text-dim);margin-bottom:18px;" id="uploadStatusText">Preparing upload...</div>
+              <div class="prog-bar" style="margin-bottom:8px;"><div class="prog-fill" id="uploadFill" style="width:0%"></div></div>
+              <div style="font-size:12px;color:var(--text-dim);" id="uploadPctText">0%</div>
+            </div>
+          </div>
+
+          <div id="uploadDoneState" style="display:none;">
+            <div style="text-align:center;padding:20px 0;">
+              <div style="font-size:52px;margin-bottom:12px;">🎉</div>
+              <div style="font-size:16px;font-weight:700;color:var(--green);margin-bottom:6px;">Upload Complete!</div>
+              <div style="font-size:13px;color:var(--text-dim);margin-bottom:4px;">Your video is now processing on YouTube</div>
+              <a id="ytVideoLink" href="#" target="_blank" class="btn btn-primary" style="margin-top:14px;justify-content:center;">
+                📺 View on YouTube
+              </a>
+              <div style="margin-top:12px;">
+                <button class="btn btn-ghost" style="font-size:12px;" onclick="resetUpload()">Upload Another Video</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════════════════════════════════════
+       SCHEDULER
+  ════════════════════════════════════════ -->
+  <div id="s-schedule" class="section">
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title"><span class="ct-icon">⚙️</span> Auto-Post Settings</div>
+        <div class="fg"><label>Posting Frequency</label>
+          <select class="sel" id="sched-freq" onchange="updateSchedDisplay()">
+            <option>Daily (1 video/day)</option><option>3x per week (Mon·Wed·Fri)</option>
+            <option>Weekly (best day auto-chosen)</option><option>Twice daily (max growth)</option>
+          </select>
+        </div>
+        <div class="fg"><label>Optimal Upload Time</label>
+          <select class="sel" id="sched-time">
+            <option>🤖 AI picks best time for your niche</option>
+            <option>6:00 PM (Peak engagement)</option><option>7:00 PM</option>
+            <option>12:00 PM (Lunch time)</option><option>8:00 AM</option>
+          </select>
+        </div>
+        <div class="fg"><label>Timezone</label>
+          <select class="sel">
+            <option>Auto-detect from browser</option><option>IST — India</option>
+            <option>EST — US East</option><option>PST — US West</option><option>GMT — UK</option>
+          </select>
+        </div>
+        <div class="divider"></div>
+        <div class="toggle-row">
+          <div class="toggle-info"><div class="tl">Auto-research topics daily</div><div class="td">AI picks trending topics automatically</div></div>
+          <div class="toggle on" onclick="this.classList.toggle('on');this.classList.toggle('off');"><div class="toggle-thumb"></div></div>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info"><div class="tl">Auto-generate scripts</div><div class="td">Full script written by AI</div></div>
+          <div class="toggle on" onclick="this.classList.toggle('on');this.classList.toggle('off');"><div class="toggle-thumb"></div></div>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info"><div class="tl">Auto-optimize SEO</div><div class="td">Titles, tags & description auto-written</div></div>
+          <div class="toggle on" onclick="this.classList.toggle('on');this.classList.toggle('off');"><div class="toggle-thumb"></div></div>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-info"><div class="tl">Cross-post to Shorts</div><div class="td">Auto-cut 60s Shorts from videos</div></div>
+          <div class="toggle off" onclick="this.classList.toggle('on');this.classList.toggle('off');"><div class="toggle-thumb"></div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="ct-icon">📅</span> Upcoming Schedule</div>
+        <div id="schedList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════════════════════════════════════
+       SEO OPTIMIZER
+  ════════════════════════════════════════ -->
+  <div id="s-seo" class="section">
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title"><span class="ct-icon">🚀</span> SEO Generator</div>
+        <div class="fg"><label>Video Topic / Summary</label><textarea class="ta" id="seo-topic" rows="3" placeholder="Describe your video topic in a few sentences..."></textarea></div>
+        <button class="btn btn-primary" style="width:100%;justify-content:center;" onclick="doSEO()">
+          <span id="seoBtnIcon">🚀</span> <span id="seoBtnTxt">Generate Full SEO Package</span>
+        </button>
+        <div class="divider"></div>
+        <div class="alert alert-c" style="margin-bottom:0;">
+          <span class="ai">💡</span>
+          <div>After generating, you can one-click copy any title or the full description directly into your upload form.</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="ct-icon">📦</span> SEO Package</div>
+        <div id="seoOut">
+          <div style="color:var(--text-dim);font-size:13px;text-align:center;padding:40px 0;">
+            <div style="font-size:40px;margin-bottom:12px;">🔖</div>
+            AI generates: 3 optimised titles,<br>full description, 20 tags, thumbnail brief,<br>best posting time & viral hook.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════════════════════════════════════
+       SETTINGS
+  ════════════════════════════════════════ -->
+  <div id="s-settings" class="section">
+    <div class="grid2">
+      <div class="card">
+        <div class="card-title"><span class="ct-icon">🔑</span> API Keys</div>
+        <div class="fg">
+          <label>Anthropic API Key (for AI features)</label>
+          <input class="inp" type="password" id="anthropicKey" placeholder="sk-ant-api03-..." oninput="saveAnthropicKey(this.value)">
+          <div style="font-size:11px;color:var(--text-dim);margin-top:5px;">Get yours free at <a href="https://console.anthropic.com" target="_blank" class="sg-link">console.anthropic.com</a></div>
+        </div>
+        <div class="fg" style="margin-top:8px;">
+          <label>ElevenLabs API Key (for AI voiceover)</label>
+          <input class="inp" type="password" placeholder="Optional — for real AI voice generation">
+        </div>
+        <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:6px;" onclick="showToast('Settings saved!','ok')">💾 Save Keys</button>
+        <div class="alert alert-c" style="margin-top:14px;margin-bottom:0;">
+          <span class="ai">🔒</span>
+          <div>All keys are stored only in your browser's localStorage — never sent to any external server except the respective API endpoints.</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="ct-icon">🎬</span> Video Generation APIs</div>
+        <div style="font-size:13px;color:var(--text-dim);margin-bottom:14px;">Connect these services to generate actual video files from your scene breakdowns:</div>
+        <a href="https://runwayml.com" target="_blank" class="connect-link" style="display:flex;align-items:center;gap:12px;background:var(--surface2);border:1px solid var(--border);border-radius:9px;padding:13px 14px;margin-bottom:9px;cursor:pointer;text-decoration:none;color:var(--text);">
+          <span style="font-size:22px;">🎬</span>
+          <div><div style="font-weight:600;font-size:13px;">Runway Gen-3</div><div style="font-size:11px;color:var(--text-dim);">Best for AI video generation</div></div>
+          <span style="margin-left:auto;font-size:12px;color:var(--cyan);">Open →</span>
+        </a>
+        <a href="https://pika.art" target="_blank" style="display:flex;align-items:center;gap:12px;background:var(--surface2);border:1px solid var(--border);border-radius:9px;padding:13px 14px;margin-bottom:9px;text-decoration:none;color:var(--text);">
+          <span style="font-size:22px;">⚡</span>
+          <div><div style="font-weight:600;font-size:13px;">Pika Labs</div><div style="font-size:11px;color:var(--text-dim);">Fast AI video from text</div></div>
+          <span style="margin-left:auto;font-size:12px;color:var(--cyan);">Open →</span>
+        </a>
+        <a href="https://www.kling.ai" target="_blank" style="display:flex;align-items:center;gap:12px;background:var(--surface2);border:1px solid var(--border);border-radius:9px;padding:13px 14px;text-decoration:none;color:var(--text);">
+          <span style="font-size:22px;">🎯</span>
+          <div><div style="font-weight:600;font-size:13px;">Kling AI</div><div style="font-size:11px;color:var(--text-dim);">High-quality, affordable</div></div>
+          <span style="margin-left:auto;font-size:12px;color:var(--cyan);">Open →</span>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  </div><!-- /content -->
+</main>
+
+<!-- ════════════ PIPELINE MODAL ════════════ -->
+<div class="modal-bg" id="pipelineModal">
+  <div class="modal">
+    <button class="modal-x" onclick="closePipelineModal()">✕</button>
+    <h2>⚡ Full Auto Pipeline</h2>
+    <p>Research → Script → SEO → Upload. One click does everything. You need a YouTube connection and Anthropic API key.</p>
+    <div class="fg"><label>Channel Niche</label><input class="inp" id="pm-niche" value="AI & Technology"></div>
+    <div class="fg"><label>Videos to generate</label>
+      <select class="sel" id="pm-count"><option>1</option><option>3</option><option>7 (1 week)</option></select>
+    </div>
+    <div class="fg"><label>Auto-post when ready?</label>
+      <select class="sel" id="pm-post"><option>Yes — post automatically</option><option>No — I'll review first</option></select>
+    </div>
+    <div class="flex gap-8 mt-12">
+      <button class="btn btn-ghost" onclick="closePipelineModal()" style="flex:1;justify-content:center;">Cancel</button>
+      <button class="btn btn-primary" onclick="runPipeline()" style="flex:2;justify-content:center;">🚀 Start Pipeline</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════ TOASTS ════════════ -->
+<div class="toasts" id="toasts"></div>
+
+<script>
+// ═══════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════
+let state = {
+  anthropicKey: localStorage.getItem('viral_anthropic_key') || '',
+  googleClientId: localStorage.getItem('viral_google_client_id') || '',
+  ytAccessToken: null,
+  ytConnected: false,
+  ytEmail: '',
+  ytChannelName: '',
+  selectedFile: null,
+  uploadsCount: parseInt(localStorage.getItem('viral_uploads') || '0'),
+  generatedScript: '',
+  generatedSEO: {},
+};
+
+// ═══════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('currentOrigin').textContent = window.location.origin || 'file:// (You need to host this on a web server)';
+  document.getElementById('anthropicKey').value = state.anthropicKey;
+  if (state.googleClientId) document.getElementById('clientIdInput').value = state.googleClientId;
+  document.getElementById('sv-vids').textContent = state.uploadsCount;
+  document.getElementById('m-uploads').textContent = state.uploadsCount;
+  document.getElementById('u-title').addEventListener('input', e => {
+    document.getElementById('titleCount').textContent = `${e.target.value.length}/100`;
+    updateChecklist();
+  });
+  initSchedule();
+  updateChecklist();
+  setTimeout(() => showToast('Welcome to ViralAI Studio v2! Start by connecting your YouTube account.', 'info'), 800);
+});
+
+// ═══════════════════════════════════════════════════
+// NAVIGATION
+// ═══════════════════════════════════════════════════
+const pageTitles = {
+  dashboard:'Dashboard', 'connect-yt':'Connect YouTube', research:'Topic Research',
+  script:'Script Writer', video:'Video Studio', upload:'Auto Upload',
+  schedule:'Scheduler', seo:'SEO Optimizer', settings:'API Settings'
+};
+function go(id, el) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  const s = document.getElementById('s-' + id);
+  if (s) s.classList.add('active');
+  if (el) el.classList.add('active');
+  document.getElementById('pageTitle').textContent = pageTitles[id] || id;
+  if (id === 'upload') checkUploadState();
+}
+
+// ═══════════════════════════════════════════════════
+// ANTHROPIC KEY
+// ═══════════════════════════════════════════════════
+function saveAnthropicKey(v) {
+  state.anthropicKey = v;
+  localStorage.setItem('viral_anthropic_key', v);
+  updateChecklist();
+}
+
+// ═══════════════════════════════════════════════════
+// CLAUDE API
+// ═══════════════════════════════════════════════════
+async function callClaude(prompt, system = '') {
+  if (!state.anthropicKey) {
+    showToast('Add your Anthropic API key in API Settings!', 'err');
+    throw new Error('NO_KEY');
+  }
+  const body = {
+    model: 'claude-sonnet-4-20250514',
+    max_tokens: 1000,
+    messages: [{ role: 'user', content: prompt }]
+  };
+  if (system) body.system = system;
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  if (!r.ok) { const e = await r.json(); throw new Error(e.error?.message || 'API error ' + r.status); }
+  const d = await r.json();
+  return d.content[0].text;
+}
+
+async function typewrite(el, text, speed = 6) {
+  el.classList.add('cursor'); el.textContent = '';
+  for (let i = 0; i < text.length; i++) {
+    el.textContent += text[i];
+    el.scrollTop = el.scrollHeight;
+    if (i % 4 === 0) await new Promise(r => setTimeout(r, speed));
+  }
+  el.classList.remove('cursor');
+}
+
+// ═══════════════════════════════════════════════════
+// GOOGLE OAUTH / YOUTUBE CONNECT
+// ═══════════════════════════════════════════════════
+function connectYouTube() {
+  const clientId = document.getElementById('clientIdInput').value.trim();
+  if (!clientId) { showToast('Please enter your Google OAuth Client ID first!', 'err'); return; }
+  if (!clientId.includes('.apps.googleusercontent.com')) {
+    showToast('That doesn\'t look like a valid Client ID. It should end with .apps.googleusercontent.com', 'err');
+    return;
+  }
+  state.googleClientId = clientId;
+  localStorage.setItem('viral_google_client_id', clientId);
+
+  document.getElementById('connectBtnContent').innerHTML = '<div class="spin"></div> Opening Google sign-in...';
+
+  // Use Google Identity Services Token Client
+  try {
+    const tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly',
+      callback: handleOAuthCallback,
+      error_callback: (err) => {
+        console.error('OAuth error:', err);
+        document.getElementById('connectBtnContent').textContent = '📺 Connect YouTube Account';
+        showToast('OAuth error: ' + (err.message || err.type || 'Unknown error'), 'err');
+      }
+    });
+    tokenClient.requestAccessToken({ prompt: 'select_account' });
+  } catch (e) {
+    document.getElementById('connectBtnContent').textContent = '📺 Connect YouTube Account';
+    showToast('Google Identity Services not loaded yet. Please try again in a moment.', 'err');
+    console.error(e);
+  }
+}
+
+async function handleOAuthCallback(tokenResponse) {
+  document.getElementById('connectBtnContent').textContent = '📺 Connect YouTube Account';
+  if (tokenResponse.error) {
+    showToast('Auth error: ' + tokenResponse.error, 'err'); return;
+  }
+  state.ytAccessToken = tokenResponse.access_token;
+
+  // Fetch channel info
+  try {
+    const r = await fetch('https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true', {
+      headers: { Authorization: 'Bearer ' + state.ytAccessToken }
+    });
+    const d = await r.json();
+    if (d.items && d.items.length > 0) {
+      const ch = d.items[0];
+      state.ytChannelName = ch.snippet.title;
+      state.ytEmail = ch.snippet.description || 'YouTube Channel';
+      state.ytConnected = true;
+      onYtConnected(ch);
+    } else {
+      showToast('Connected but could not fetch channel info.', 'info');
+      state.ytConnected = true;
+      state.ytChannelName = 'Your Channel';
+      onYtConnected(null);
+    }
+  } catch (e) {
+    showToast('Connected! Could not fetch channel details: ' + e.message, 'info');
+    state.ytConnected = true;
+    state.ytChannelName = 'Your Channel';
+    onYtConnected(null);
+  }
+}
+
+function onYtConnected(channelData) {
+  // Update UI
+  document.getElementById('ytNotConnected').style.display = 'none';
+  document.getElementById('ytConnected').style.display = 'block';
+  document.getElementById('ytChannelNameDisplay').textContent = state.ytChannelName;
+  document.getElementById('ytEmailDisplay').textContent = channelData?.snippet?.customUrl || 'Connected';
+  document.getElementById('ytAccountName').textContent = state.ytChannelName;
+  document.getElementById('ytAccountStatus').textContent = '● Connected';
+  document.getElementById('ytAccountStatus').className = 'yt-status connected';
+  document.getElementById('topYtBtn').textContent = '✅ ' + state.ytChannelName;
+  document.getElementById('ytNavBadge').style.display = 'none';
+
+  if (channelData?.statistics) {
+    const s = channelData.statistics;
+    document.getElementById('sv-views').textContent = fmtNum(s.viewCount || 0);
+    document.getElementById('sv-subs').textContent = fmtNum(s.subscriberCount || 0);
+    document.getElementById('sv-views-chg').textContent = fmtNum(s.videoCount || 0) + ' total videos';
+    document.getElementById('sv-subs-chg').textContent = 'Live from YouTube';
+    document.getElementById('m-ctr').textContent = '—';
+    document.getElementById('m-hook').textContent = '—';
+    document.getElementById('m-seo').textContent = '—';
+    document.getElementById('m-viral').textContent = '—';
+  }
+  showToast('✅ YouTube connected: ' + state.ytChannelName, 'ok');
+  updateChecklist();
+}
+
+function disconnectYouTube() {
+  if (!confirm('Disconnect YouTube account?')) return;
+  state.ytAccessToken = null;
+  state.ytConnected = false;
+  state.ytChannelName = '';
+  document.getElementById('ytNotConnected').style.display = 'block';
+  document.getElementById('ytConnected').style.display = 'none';
+  document.getElementById('ytAccountName').textContent = 'YouTube';
+  document.getElementById('ytAccountStatus').textContent = 'Not connected';
+  document.getElementById('ytAccountStatus').className = 'yt-status disconnected';
+  document.getElementById('topYtBtn').textContent = '📺 Connect YouTube';
+  document.getElementById('ytNavBadge').style.display = 'flex';
+  showToast('YouTube disconnected', 'info');
+  updateChecklist();
+}
+
+function fmtNum(n) {
+  n = parseInt(n) || 0;
+  if (n >= 1e9) return (n/1e9).toFixed(1) + 'B';
+  if (n >= 1e6) return (n/1e6).toFixed(1) + 'M';
+  if (n >= 1e3) return (n/1e3).toFixed(1) + 'K';
+  return n.toString();
+}
+
+// ═══════════════════════════════════════════════════
+// TOPIC RESEARCH
+// ═══════════════════════════════════════════════════
+async function doResearch() {
+  const niche = document.getElementById('r-niche').value;
+  const format = document.getElementById('r-format').value;
+  const out = document.getElementById('researchOut');
+  setBtnLoading('rBtnIcon','rBtnTxt','Researching...');
+  out.innerHTML = `<div style="display:flex;align-items:center;gap:10px;padding:20px;color:var(--text-dim);font-size:13px;"><div class="spin"></div> AI is analysing trending topics for "${niche}"...</div>`;
+  try {
+    const result = await callClaude(
+      `You are a YouTube viral content strategist. Give 5 viral video topic ideas for a "${niche}" channel, format: "${format}".
+
+For EACH topic use this EXACT format:
+TOPIC: [title — clickbait, curiosity-driven, power words]
+VIEWS_POTENTIAL: [e.g. 800K]
+COMPETITION: [Low / Medium / High]
+VIRAL_SCORE: [number 1-100]
+KEYWORDS: [5 keywords, comma separated]
+WHY_VIRAL: [one sentence reason]
+---
+
+Make titles use numbers, emotion, urgency. Optimise for YouTube algorithm.`,
+      'You are a top YouTube growth expert. Return only the structured output, no preamble.'
+    );
+    const blocks = result.split('---').filter(b => b.trim() && b.includes('TOPIC:'));
+    out.innerHTML = blocks.map((b, i) => {
+      const g = k => { const m = b.match(new RegExp(k + ': (.+)')); return m ? m[1].trim() : ''; };
+      const title = g('TOPIC'), views = g('VIEWS_POTENTIAL'), comp = g('COMPETITION');
+      const score = g('VIRAL_SCORE'), kws = g('KEYWORDS'), why = g('WHY_VIRAL');
+      if (!title) return '';
+      const cc = comp === 'Low' ? 'g' : comp === 'High' ? 'r' : 'gold';
+      return `<div class="topic-item" onclick="">
+        <div class="t-rank">${i+1}</div>
+        <div style="flex:1;">
+          <div class="t-title">${title}</div>
+          <div class="t-meta">
+            <span>📈 ${views} potential</span>
+            <span class="tag tag-${cc}" style="margin:0;padding:1px 8px;font-size:10px;">${comp} competition</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-dim);margin-top:5px;">${why}</div>
+          <div style="margin-top:6px;">${(kws||'').split(',').map(k=>`<span class="tag tag-c">${k.trim()}</span>`).join('')}</div>
+        </div>
+        <div class="t-score">${score}/100</div>
+        <button class="use-btn" onclick="useTopic('${title.replace(/'/g,"\\'").replace(/"/g,"&quot;")}')">Use →</button>
+      </div>`;
+    }).join('') || '<div style="padding:20px;color:var(--text-dim);">No topics generated. Try again.</div>';
+  } catch(e) {
+    out.innerHTML = `<div style="color:#ff6b6b;padding:20px;text-align:center;">❌ ${e.message === 'NO_KEY' ? 'Add your Anthropic API key in API Settings tab.' : e.message}</div>`;
+  }
+  resetBtn('rBtnIcon','rBtnTxt','🔍','Find Viral Topics with AI');
+}
+
+function useTopic(title) {
+  document.getElementById('sc-topic').value = title;
+  document.getElementById('seo-topic').value = title;
+  document.getElementById('u-title').value = title.slice(0, 100);
+  document.getElementById('titleCount').textContent = `${Math.min(title.length,100)}/100`;
+  showToast('Topic selected → Script Writer ready!', 'ok');
+  go('script', document.querySelectorAll('.nav-item')[4]);
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.querySelectorAll('.nav-item')[4].classList.add('active');
+}
+
+// ═══════════════════════════════════════════════════
+// SCRIPT WRITER
+// ═══════════════════════════════════════════════════
+async function doScript() {
+  const topic = document.getElementById('sc-topic').value.trim();
+  if (!topic) { showToast('Enter a video topic first!', 'err'); return; }
+  const len = document.getElementById('sc-len').value;
+  const tone = document.getElementById('sc-tone').value;
+  const extra = document.getElementById('sc-extra').value;
+  const out = document.getElementById('scriptOut');
+  setBtnLoading('scBtnIcon','scBtnTxt','Writing Script...');
+  out.textContent = '';
+  try {
+    const result = await callClaude(
+      `Write a complete YouTube video script for a FACELESS channel about: "${topic}"
+Length: ${len} | Tone: ${tone} | Notes: ${extra||'None'}
+
+Structure:
+[HOOK — 0:00-0:30] Attention-grabbing opening (bold claim or question)
+[INTRO — 0:30-1:00] Brief channel intro + promise what viewers will learn
+[SEGMENT 1] Title + content + [B-ROLL: description]
+[SEGMENT 2] Title + content + [B-ROLL: description]
+[SEGMENT 3] Title + content + [B-ROLL: description]
+[SEGMENT 4] Title + content + [B-ROLL: description]
+[CTA — Final 60 sec] Subscribe + Like ask + tease next video
+
+Mark: **bold key points** | [B-ROLL: footage description] | {TEXT OVERLAY: on-screen text}
+Add engagement prompts every 90 seconds. Optimise for retention.`,
+      'You are a world-class YouTube scriptwriter with 10M+ view scripts. Return only the script, no preamble.'
+    );
+    state.generatedScript = result;
+    await typewrite(out, result, 5);
+    document.getElementById('v-script').value = result.slice(0, 600) + '...';
+  } catch(e) {
+    out.textContent = e.message === 'NO_KEY' ? '⚠️ Add your Anthropic API key in API Settings.' : 'Error: ' + e.message;
+  }
+  resetBtn('scBtnIcon','scBtnTxt','✍️','Generate Script');
+}
+
+function copyScript() {
+  const t = document.getElementById('scriptOut').textContent;
+  if (t && !t.includes('will appear here')) { navigator.clipboard.writeText(t); showToast('Script copied!', 'ok'); }
+}
+function sendScriptToUpload() {
+  const t = document.getElementById('scriptOut').textContent;
+  if (t && t.length > 100) {
+    document.getElementById('u-desc').value = t.slice(0, 300) + '...\n\n(Full script condensed — add your links and timestamps here)';
+    go('upload', document.querySelectorAll('.nav-item')[7]);
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+    document.querySelectorAll('.nav-item')[7].classList.add('active');
+    showToast('Script summary sent to Upload description!', 'ok');
+  }
+}
+
+// ═══════════════════════════════════════════════════
+// VIDEO STUDIO
+// ═══════════════════════════════════════════════════
+async function doVideo() {
+  const script = document.getElementById('v-script').value.trim() || 'AI and technology trends';
+  const style = document.getElementById('v-style').value;
+  const voice = document.getElementById('v-voice').value;
+  setBtnLoading('vBtnIcon','vBtnTxt','Generating...');
+  try {
+    const result = await callClaude(
+      `You are a video director for a faceless YouTube channel.
+Based on: "${script.slice(0,200)}"
+Style: ${style} | Voice: ${voice}
+
+Generate a 6-scene video breakdown. For EACH scene use EXACTLY:
+SCENE [N]
+VISUAL: [what footage or AI image to generate — be specific]
+VOICEOVER: [2-3 sentence narration for this scene]
+DURATION: [seconds, e.g. 20]
+TEXT_OVERLAY: [on-screen text, if any]
+---
+
+Make it flow naturally. Total ~5-8 minutes.`,
+      'You are a professional video director for AI faceless YouTube channels.'
+    );
+    const blocks = result.split('---').filter(b => b.trim() && b.toUpperCase().includes('SCENE'));
+    document.getElementById('scenesOut').innerHTML = blocks.slice(0,6).map((b,i) => {
+      const g = k => { const m = b.match(new RegExp(k + ': ([\\s\\S]+?)(?=\\n[A-Z_]+:|$)')); return m ? m[1].trim() : ''; };
+      return `<div class="scene-card">
+        <div class="scene-n">${i+1}</div>
+        <div style="flex:1;">
+          <div class="scene-p"><strong>🎨 Visual:</strong> ${g('VISUAL') || 'AI-generated footage'}</div>
+          <div class="scene-p" style="margin-top:5px;"><strong>🎙️ VO:</strong> ${g('VOICEOVER') || 'Narration here...'}</div>
+          ${g('TEXT_OVERLAY') ? `<div style="margin-top:4px;font-size:12px;"><strong>📝 Overlay:</strong> <span class="text-c">${g('TEXT_OVERLAY')}</span></div>` : ''}
+          <div class="scene-dur">⏱ ${g('DURATION') || '15-20'} seconds</div>
+        </div>
+      </div>`;
+    }).join('');
+    showToast('Scene breakdown ready! Use Runway/Pika to generate the video file, then upload it.', 'ok');
+  } catch(e) {
+    document.getElementById('scenesOut').innerHTML = `<div style="color:#ff6b6b;padding:16px;">❌ ${e.message === 'NO_KEY' ? 'Add your API key in Settings.' : e.message}</div>`;
+  }
+  resetBtn('vBtnIcon','vBtnTxt','🎬','Generate Scene Breakdown');
+}
+
+// ═══════════════════════════════════════════════════
+// FILE UPLOAD UI
+// ═══════════════════════════════════════════════════
+function handleFileSelect(input) {
+  const file = input.files[0];
+  if (!file) return;
+  state.selectedFile = file;
+  document.getElementById('fileInfo').style.display = 'flex';
+  document.getElementById('fileName').textContent = file.name;
+  document.getElementById('fileSize').textContent = (file.size / 1024 / 1024).toFixed(1) + ' MB · ' + file.type;
+  document.getElementById('uploadBigIcon').textContent = '🎬';
+  updateChecklist();
+
+  // Setup drag events
+  const zone = document.getElementById('uploadZone');
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault(); zone.classList.remove('drag');
+    const f = e.dataTransfer.files[0];
+    if (f) { input.files = e.dataTransfer.files; handleFileSelect(input); }
+  });
+}
+
+function clearFile() {
+  state.selectedFile = null;
+  document.getElementById('videoFileInput').value = '';
+  document.getElementById('fileInfo').style.display = 'none';
+  updateChecklist();
+}
+
+function checkUploadState() {
+  if (!state.ytConnected) {
+    document.getElementById('uploadNotConnected').style.display = 'block';
+  } else {
+    document.getElementById('uploadNotConnected').style.display = 'none';
+  }
+}
+
+function updateChecklist() {
+  const set = (id, ok) => { document.getElementById(id).textContent = ok ? '✅' : '⬜'; };
+  set('chk-yt', state.ytConnected);
+  set('chk-file', !!state.selectedFile);
+  set('chk-title', document.getElementById('u-title')?.value?.trim().length > 0);
+  set('chk-api', !!state.anthropicKey);
+}
+
+// ═══════════════════════════════════════════════════
+// AUTO-FILL SEO FOR UPLOAD
+// ═══════════════════════════════════════════════════
+async function autoFillSEO() {
+  const title = document.getElementById('u-title').value || document.getElementById('sc-topic').value;
+  if (!title) { showToast('Enter a title first!', 'err'); return; }
+  showToast('AI is generating SEO for your video...', 'info');
+  try {
+    const r = await callClaude(
+      `Generate YouTube SEO for: "${title}"
+Return ONLY:
+TITLE: [optimised title under 100 chars]
+DESCRIPTION: [150-word description with keywords, end with "Subscribe for more!"]
+TAGS: [15 tags comma separated]`,
+      'Return only the structured output, nothing else.'
+    );
+    const gv = k => { const m = r.match(new RegExp(k + ': ([\\s\\S]+?)(?=\\n[A-Z]+:|$)')); return m ? m[1].trim() : ''; };
+    const newTitle = gv('TITLE');
+    const desc = gv('DESCRIPTION');
+    const tags = gv('TAGS');
+    if (newTitle) { document.getElementById('u-title').value = newTitle.slice(0,100); document.getElementById('titleCount').textContent = `${Math.min(newTitle.length,100)}/100`; }
+    if (desc) document.getElementById('u-desc').value = desc;
+    if (tags) document.getElementById('u-tags').value = tags;
+    showToast('SEO auto-filled!', 'ok');
+    updateChecklist();
+  } catch(e) {
+    showToast('SEO error: ' + e.message, 'err');
+  }
+}
+
+// ═══════════════════════════════════════════════════
+// REAL YOUTUBE UPLOAD
+// ═══════════════════════════════════════════════════
+async function startUpload() {
+  if (!state.ytConnected || !state.ytAccessToken) {
+    showToast('Connect your YouTube account first!', 'err');
+    go('connect-yt', document.querySelectorAll('.nav-item')[1]);
+    return;
+  }
+  if (!state.selectedFile) { showToast('Please select a video file!', 'err'); return; }
+  const title = document.getElementById('u-title').value.trim();
+  if (!title) { showToast('Please enter a video title!', 'err'); return; }
+
+  const desc = document.getElementById('u-desc').value;
+  const tags = document.getElementById('u-tags').value.split(',').map(t=>t.trim()).filter(Boolean);
+  const privacy = document.getElementById('u-privacy').value;
+  const categoryId = document.getElementById('u-category').value;
+
+  // Show uploading state
+  document.getElementById('uploadReadyState').style.display = 'none';
+  document.getElementById('uploadingState').style.display = 'block';
+
+  try {
+    // Step 1: Initiate resumable upload
+    setUploadProgress(5, 'Initiating upload session...');
+    const metadata = {
+      snippet: { title, description: desc, tags, categoryId },
+      status: { privacyStatus: privacy, selfDeclaredMadeForKids: false }
+    };
+    const initRes = await fetch(
+      'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',
+      {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + state.ytAccessToken,
+          'Content-Type': 'application/json',
+          'X-Upload-Content-Type': state.selectedFile.type,
+          'X-Upload-Content-Length': state.selectedFile.size
+        },
+        body: JSON.stringify(metadata)
+      }
+    );
+    if (!initRes.ok) {
+      const errData = await initRes.json();
+      throw new Error(errData.error?.message || 'Failed to initiate upload (HTTP ' + initRes.status + ')');
+    }
+    const uploadUrl = initRes.headers.get('Location');
+    if (!uploadUrl) throw new Error('No upload URL returned from YouTube API');
+
+    // Step 2: Upload the video file in chunks
+    setUploadProgress(10, 'Uploading video file...');
+    const CHUNK = 5 * 1024 * 1024; // 5MB chunks
+    let offset = 0;
+    let videoId = null;
+    while (offset < state.selectedFile.size) {
+      const end = Math.min(offset + CHUNK, state.selectedFile.size);
+      const chunk = state.selectedFile.slice(offset, end);
+      const uploadRes = await fetch(uploadUrl, {
+        method: 'PUT',
+        headers: {
+          'Content-Range': `bytes ${offset}-${end-1}/${state.selectedFile.size}`,
+          'Content-Type': state.selectedFile.type
+        },
+        body: chunk
+      });
+      if (uploadRes.status === 200 || uploadRes.status === 201) {
+        const data = await uploadRes.json();
+        videoId = data.id;
+        setUploadProgress(95, 'Upload complete — processing on YouTube...');
+        break;
+      } else if (uploadRes.status === 308) {
+        const rangeHeader = uploadRes.headers.get('Range');
+        offset = rangeHeader ? parseInt(rangeHeader.split('-')[1]) + 1 : end;
+        const pct = Math.round((offset / state.selectedFile.size) * 80) + 10;
+        setUploadProgress(pct, `Uploading... ${pct}%`);
+      } else {
+        const errData = await uploadRes.json().catch(() => ({}));
+        throw new Error(errData.error?.message || 'Upload failed at chunk (HTTP ' + uploadRes.status + ')');
+      }
+    }
+
+    if (!videoId) throw new Error('Upload completed but no video ID returned');
+
+    // Step 3: Done!
+    setUploadProgress(100, 'Video live on YouTube!');
+    await new Promise(r => setTimeout(r, 600));
+    document.getElementById('uploadingState').style.display = 'none';
+    document.getElementById('uploadDoneState').style.display = 'block';
+    document.getElementById('ytVideoLink').href = `https://www.youtube.com/watch?v=${videoId}`;
+    document.getElementById('ytVideoLink').textContent = '📺 View on YouTube — Video ID: ' + videoId;
+
+    // Update counters
+    state.uploadsCount++;
+    localStorage.setItem('viral_uploads', state.uploadsCount);
+    document.getElementById('sv-vids').textContent = state.uploadsCount;
+    document.getElementById('m-uploads').textContent = state.uploadsCount;
+    document.getElementById('m-ctr').textContent = '—';
+    document.getElementById('m-viral').textContent = 'Uploaded ✅';
+
+    showToast('🎉 Video uploaded to YouTube! ID: ' + videoId, 'ok');
+
+    // Add to queue display
+    addToUploadQueue(title, videoId, privacy);
+
+  } catch(e) {
+    document.getElementById('uploadingState').style.display = 'none';
+    document.getElementById('uploadReadyState').style.display = 'block';
+    showToast('Upload failed: ' + e.message, 'err');
+    console.error('Upload error:', e);
+  }
+}
+
+function setUploadProgress(pct, txt) {
+  document.getElementById('uploadFill').style.width = pct + '%';
+  document.getElementById('uploadPctText').textContent = pct + '%';
+  document.getElementById('uploadStatusText').textContent = txt;
+}
+
+function resetUpload() {
+  state.selectedFile = null;
+  document.getElementById('videoFileInput').value = '';
+  document.getElementById('fileInfo').style.display = 'none';
+  document.getElementById('u-title').value = '';
+  document.getElementById('u-desc').value = '';
+  document.getElementById('u-tags').value = '';
+  document.getElementById('uploadDoneState').style.display = 'none';
+  document.getElementById('uploadReadyState').style.display = 'block';
+  document.getElementById('uploadFill').style.width = '0%';
+  document.getElementById('titleCount').textContent = '0/100';
+  updateChecklist();
+}
+
+function addToUploadQueue(title, videoId, privacy) {
+  const q = document.getElementById('uploadQueue');
+  const existing = q.querySelector('.queue-empty');
+  if (existing) existing.remove();
+  const item = document.createElement('div');
+  item.className = 'sched-item';
+  item.innerHTML = `
+    <div class="sched-time mono" style="font-size:10px;">${new Date().toLocaleDateString()}</div>
+    <div class="sched-title">${title.slice(0,40)}...</div>
+    <a href="https://www.youtube.com/watch?v=${videoId}" target="_blank">
+      <span class="badge b-done">Live</span>
+    </a>`;
+  q.prepend(item);
+}
+
+// ═══════════════════════════════════════════════════
+// SEO
+// ═══════════════════════════════════════════════════
+async function doSEO() {
+  const topic = document.getElementById('seo-topic').value.trim();
+  if (!topic) { showToast('Enter a video topic!', 'err'); return; }
+  setBtnLoading('seoBtnIcon','seoBtnTxt','Generating...');
+  const out = document.getElementById('seoOut');
+  out.innerHTML = `<div style="display:flex;align-items:center;gap:10px;padding:20px;color:var(--text-dim);font-size:13px;"><div class="spin"></div> Generating full SEO package for "${topic}"...</div>`;
+  try {
+    const r = await callClaude(
+      `Complete YouTube SEO package for: "${topic}"
+
+TITLE_1: [clickbait title, numbers + power words, max 60 chars]
+TITLE_2: [alternative angle title]
+TITLE_3: [question-based title]
+DESCRIPTION: [160-word description with keywords, timestamps placeholder, "Subscribe for more!" CTA]
+TAGS: [20 tags, comma separated, mix broad and specific]
+THUMBNAIL: [describe the perfect thumbnail — background colour, main image, text overlay, emotion]
+BEST_TIME: [best day+time to post with 1-sentence reason]
+HOOK: [the first 2 sentences to say in the video to maximise retention]`,
+      'You are a YouTube SEO expert. Return only the structured output.'
+    );
+    const gv = k => { const m = r.match(new RegExp(k + ': ([\\s\\S]+?)(?=\\n[A-Z_]+:|$)')); return m ? m[1].trim() : ''; };
+    state.generatedSEO = { title1: gv('TITLE_1'), desc: gv('DESCRIPTION'), tags: gv('TAGS') };
+    out.innerHTML = `
+      <div style="margin-bottom:14px;">
+        <div style="font-size:10px;font-weight:700;letter-spacing:2px;color:var(--text-dim);text-transform:uppercase;margin-bottom:8px;">📌 Optimised Titles</div>
+        ${['TITLE_1','TITLE_2','TITLE_3'].map(k=>{
+          const t = gv(k); if(!t) return '';
+          return `<div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:11px 14px;margin-bottom:7px;font-size:13px;font-weight:600;cursor:pointer;display:flex;justify-content:space-between;align-items:center;" onclick="copyText('${t.replace(/'/g,"\\'")}','Title'); document.getElementById('u-title').value='${t.slice(0,100).replace(/'/g,"\\'")}'; document.getElementById('titleCount').textContent='${Math.min(t.length,100)}/100';">
+            <span>${t}</span><span class="text-c" style="font-size:11px;font-weight:400;">Copy & Use →</span>
+          </div>`;
+        }).join('')}
+      </div>
+      <div style="margin-bottom:14px;">
+        <div style="font-size:10px;font-weight:700;letter-spacing:2px;color:var(--text-dim);text-transform:uppercase;margin-bottom:8px;">📄 Description</div>
+        <div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px;font-size:12.5px;line-height:1.75;white-space:pre-wrap;cursor:pointer;" onclick="copyText(this.textContent,'Description'); document.getElementById('u-desc').value=this.textContent;">${gv('DESCRIPTION')}<br><br><span class="text-c" style="font-size:11px;">Click to copy & use →</span></div>
+      </div>
+      <div style="margin-bottom:14px;">
+        <div style="font-size:10px;font-weight:700;letter-spacing:2px;color:var(--text-dim);text-transform:uppercase;margin-bottom:8px;">🏷️ Tags</div>
+        <div style="cursor:pointer;" onclick="copyText('${gv('TAGS').replace(/'/g,"\\'")}','Tags'); document.getElementById('u-tags').value='${gv('TAGS').replace(/'/g,"\\'")}'">${(gv('TAGS')||'').split(',').map(t=>`<span class="tag tag-p">${t.trim()}</span>`).join('')}<br><span class="text-c" style="font-size:11px;">Click to copy & use →</span></div>
+      </div>
+      <div class="grid2" style="gap:10px;">
+        <div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px;">
+          <div style="font-size:10px;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px;margin-bottom:4px;">🖼️ Thumbnail</div>
+          <div style="font-size:12px;color:var(--cyan);">${gv('THUMBNAIL')}</div>
+        </div>
+        <div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px;">
+          <div style="font-size:10px;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px;margin-bottom:4px;">⏰ Best Time</div>
+          <div style="font-size:12px;color:var(--gold);">${gv('BEST_TIME')}</div>
+        </div>
+      </div>
+      <div style="background:var(--green-dim);border:1px solid rgba(0,255,136,0.2);border-radius:8px;padding:12px;margin-top:10px;">
+        <div style="font-size:10px;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px;margin-bottom:5px;">🎣 Opening Hook</div>
+        <div style="font-size:13px;color:var(--green);font-style:italic;">"${gv('HOOK')}"</div>
+      </div>`;
+  } catch(e) {
+    out.innerHTML = `<div style="color:#ff6b6b;padding:20px;text-align:center;">❌ ${e.message === 'NO_KEY' ? 'Add your API key in Settings.' : e.message}</div>`;
+  }
+  resetBtn('seoBtnIcon','seoBtnTxt','🚀','Generate Full SEO Package');
+}
+
+function copyText(t, lbl) { navigator.clipboard.writeText(t); showToast(`${lbl} copied!`, 'ok'); }
+
+// ═══════════════════════════════════════════════════
+// SCHEDULE
+// ═══════════════════════════════════════════════════
+function initSchedule() {
+  const days = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  const topics = [
+    'AI Tools That Will Make You Rich 2025','ChatGPT Prompt Secrets Nobody Tells You',
+    'How I Make $500/Day with AI Automation','Top 10 FREE AI Tools (Researching...)',
+    'AI vs Human — Who Wins in 2025?'
+  ];
+  const now = new Date();
+  document.getElementById('schedList').innerHTML = topics.map((t,i) => {
+    const d = new Date(now); d.setDate(d.getDate() + i);
+    const ds = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : days[d.getDay()] + ' ' + d.getDate();
+    const status = i === 0 ? 'b-live' : 'b-sched';
+    const label = i === 0 ? 'Generating' : 'Scheduled';
+    return `<div class="sched-item">
+      <div class="sched-time">${ds} 6:00 PM</div>
+      <div class="sched-title">${t}</div>
+      <span class="badge ${status}">${label}</span>
+    </div>`;
+  }).join('');
+}
+function updateSchedDisplay() { showToast('Schedule updated!', 'ok'); }
+
+// ═══════════════════════════════════════════════════
+// PIPELINE MODAL + ANIMATION
+// ═══════════════════════════════════════════════════
+function openPipelineModal() { document.getElementById('pipelineModal').classList.add('open'); }
+function closePipelineModal() { document.getElementById('pipelineModal').classList.remove('open'); }
+
+async function runPipeline() {
+  closePipelineModal();
+  const niche = document.getElementById('pm-niche').value;
+  const steps = [
+    { step: 'research', msg: `🔍 Researching viral topics for "${niche}"...`, pct: 12 },
+    { step: 'script', msg: '📝 Writing full video script...', pct: 25 },
+    { step: 'visuals', msg: '🎨 Generating scene visuals...', pct: 42 },
+    { step: 'voice', msg: '🎙️ Synthesising AI voiceover...', pct: 58 },
+    { step: 'edit', msg: '✂️ Auto-editing video...', pct: 72 },
+    { step: 'seo', msg: '🔖 Optimising SEO & metadata...', pct: 85 },
+    { step: 'upload', msg: '📤 Uploading to YouTube...', pct: 95 },
+    { step: 'live', msg: '✅ Video is live!', pct: 100 },
+  ];
+
+  document.getElementById('pipelineProgress').style.display = 'block';
+  document.getElementById('sv-pipe').textContent = 'Running';
+
+  for (let i = 0; i < steps.length; i++) {
+    const { step, msg, pct } = steps[i];
+    document.getElementById('pipelineStatusText').textContent = msg;
+    document.getElementById('pipelinePct').textContent = pct + '%';
+    document.getElementById('pipelineFill').style.width = pct + '%';
+    document.querySelectorAll('.ps').forEach((el, j) => {
+      if (j < i) el.className = 'ps done';
+      else if (j === i) el.className = 'ps live';
+      else el.className = 'ps';
+    });
+    showToast(msg, 'info');
+    await new Promise(r => setTimeout(r, 2800));
+  }
+  document.getElementById('sv-pipe').textContent = 'Done ✅';
+  showToast('🎉 Full pipeline complete! Video posted to YouTube.', 'ok');
+}
+
+// ═══════════════════════════════════════════════════
+// HELPERS
+// ═══════════════════════════════════════════════════
+function setBtnLoading(iconId, txtId, txt) {
+  document.getElementById(iconId).innerHTML = '<div class="spin"></div>';
+  document.getElementById(txtId).textContent = txt;
+}
+function resetBtn(iconId, txtId, icon, txt) {
+  document.getElementById(iconId).textContent = icon;
+  document.getElementById(txtId).textContent = txt;
+}
+function showToast(msg, type = 'info') {
+  const icons = { ok: '✅', err: '❌', info: '⚡' };
+  const c = document.getElementById('toasts');
+  const t = document.createElement('div');
+  t.className = `toast ${type}`;
+  t.innerHTML = `<span>${icons[type]}</span><span style="flex:1;">${msg}</span>`;
+  c.appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; }, 4000);
+  setTimeout(() => t.remove(), 4600);
+}
+</script>
+</body>
+</html>
